@@ -1,0 +1,72 @@
+name: Homebrew
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    outputs:
+      tag: ${{ steps.latest.outputs.tag }}
+      sha: ${{ steps.latest.outputs.sha }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Track stable releases
+        id: latest
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/bitplane/rars/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          formula=Formula/rars.rb
+          url="https://github.com/bitplane/rars/archive/refs/tags/$tag.tar.gz"
+          if grep -Fq "$url" "$formula"; then exit 0; fi
+          curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/rars.tar.gz"
+          sha=$(sha256sum "$RUNNER_TEMP/rars.tar.gz" | cut -d' ' -f1)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: release
+    if: needs.release.outputs.tag || github.event_name == 'push' || github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@main
+        id: brew
+      - working-directory: ${{ steps.brew.outputs.repository-path }}
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          SHA: ${{ needs.release.outputs.sha }}
+        run: |
+          if [[ -n "$TAG" ]]; then bash .github/update.sh; fi
+          brew install --build-from-source bitplane/tap/rars
+          brew test bitplane/tap/rars
+          brew audit --strict bitplane/tap/rars
+
+  publish:
+    needs: [release, test]
+    if: needs.release.outputs.tag && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - env:
+          TAG: ${{ needs.release.outputs.tag }}
+          SHA: ${{ needs.release.outputs.sha }}
+        run: |
+          bash .github/update.sh
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "rars ${TAG#v}" Formula/rars.rb
+          git push
