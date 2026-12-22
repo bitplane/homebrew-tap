@@ -1,8 +1,8 @@
 class Rars < Formula
   desc "Create, extract, test and repair RAR archives"
   homepage "https://bitplane.net/dev/rust/rars"
-  url "https://github.com/bitplane/rars/archive/refs/tags/v0.13.5.tar.gz"
-  sha256 "7871d68f4f769065a66683627a2471f08ee5f48e05553824563b77a0fdb36c00"
+  url "https://github.com/bitplane/rars/archive/refs/tags/v0.13.6.tar.gz"
+  sha256 "5e5b8a88862c47b0b396c37267281f3c073a99d6bc6b5181dc1e02e3a00fedc4"
   license "Apache-2.0"
 
   depends_on "rust" => :build
